@@ -29,6 +29,7 @@
   const SH = 760;
   const W = 34;
   const H = 44;
+  const GH = 48; // o chão vai até a pista, que fica depois da entrada
   const TW = 39;
   const TH = 19.5;
 
@@ -189,13 +190,13 @@
     ctx.fill();
   }
 
-  function line(a, b, color, width) {
+  function line(a, b, color, width, cap = "round") {
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
-    ctx.lineCap = "round";
+    ctx.lineCap = cap;
     ctx.lineJoin = "round";
     ctx.stroke();
   }
@@ -286,8 +287,42 @@
     { x: 12, y: 35 }
   ];
 
+  function groundOutline() {
+    ctx.beginPath();
+
+    [P(0, 0), P(W, 0), P(W, GH), P(0, GH)].forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+
+    ctx.closePath();
+  }
+
   function ground() {
-    for (let y = 0; y < H; y++) {
+    const depth = 30;
+
+    // lateral do bloco de terra (só as duas faces que aparecem)
+    const l0 = P(0, GH);
+    const l1 = P(W, GH);
+    const r1 = P(W, 0);
+
+    polygon([
+      l0, l1,
+      { x: l1.x, y: l1.y + depth },
+      { x: l0.x, y: l0.y + depth }
+    ], "#8a6a43");
+
+    polygon([
+      l1, r1,
+      { x: r1.x, y: r1.y + depth },
+      { x: l1.x, y: l1.y + depth }
+    ], "#6f5434");
+
+    // faixa de grama na borda da terra
+    line(l0, l1, "#5f9a49", 5, "butt");
+    line(l1, r1, "#4f8440", 5, "butt");
+
+    for (let y = 0; y < GH; y++) {
       for (let x = 0; x < W; x++) {
         const n = seeded(x * 7 + y * 47);
 
@@ -299,11 +334,13 @@
         tile(x, y, color);
       }
     }
-
-    line(P(0, H), P(W, H), "#668c5c", 7);
   }
 
   function drawRoads() {
+    ctx.save();
+    groundOutline();
+    ctx.clip();
+
     for (const road of roads) {
       for (let i = 0; i < road.length - 1; i++) {
         const a = P(...road[i]);
@@ -316,13 +353,15 @@
     }
 
     // PA-391 ao sul da entrada
-    const a = P(-2, 45);
-    const b = P(36, 45);
+    const a = P(-2, 45.5);
+    const b = P(W + 2, 45.5);
 
-    line(a, b, "#6c7372", 48);
-    line(a, b, "#d0d1bc", 43);
-    line(a, b, "#626b70", 35);
-    line(a, b, "#e3d6a3", 2);
+    line(a, b, "#6c7372", 48, "butt");
+    line(a, b, "#d0d1bc", 43, "butt");
+    line(a, b, "#626b70", 35, "butt");
+    line(a, b, "#e3d6a3", 2, "butt");
+
+    ctx.restore();
   }
 
   function garden(x, y, r = 1) {
@@ -360,22 +399,13 @@
     const D = P(b.x, b.y + b.h);
     const z = b.z;
 
-    polygon([
-      A, D,
-      { x: D.x, y: D.y - z },
-      { x: A.x, y: A.y - z }
-    ], b.wall);
-
+    // Só as duas faces voltadas para a câmera: a da frente-esquerda (D-C)
+    // e a da frente-direita (B-C). As faces de trás não aparecem e,
+    // desenhadas por cima, estragavam a cor das faces da frente.
     polygon([
       D, C,
       { x: C.x, y: C.y - z },
       { x: D.x, y: D.y - z }
-    ], b.side);
-
-    polygon([
-      A, B,
-      { x: B.x, y: B.y - z },
-      { x: A.x, y: A.y - z }
     ], b.wall);
 
     polygon([
@@ -405,40 +435,48 @@
       b.roof
     );
 
-    // Janelas das fachadas
-    for (let i = 1; i < b.w; i++) {
-      const t = i / b.w;
-      const x = A.x + (B.x - A.x) * t;
-      const y = A.y + (B.y - A.y) * t - z + 24;
+    // Janelas nas faces da frente, a meia altura da parede.
+    // Prédios baixos (piscina, ginásio) ficam sem janela.
+    if (z >= 40) {
+      const mid = z * 0.55;
 
-      polygon([
-        { x: x - 7, y: y - 8 },
-        { x: x + 7, y: y - 1 },
-        { x: x + 7, y: y + 11 },
-        { x: x - 7, y: y + 4 }
-      ], b.type === "central"
-        ? (i % 2 ? "#274a82" : "#9cdbd9")
-        : "#8fc2c3");
-    }
+      // face da frente-esquerda (D -> C), desce para a direita
+      for (let i = 1; i < b.w; i++) {
+        const t = i / b.w;
+        const x = D.x + (C.x - D.x) * t;
+        const y = D.y + (C.y - D.y) * t - mid;
 
-    for (let i = 1; i < b.h; i++) {
-      const t = i / b.h;
-      const x = D.x + (C.x - D.x) * t;
-      const y = D.y + (C.y - D.y) * t - z + 24;
+        polygon([
+          { x: x - 7, y: y - 8 },
+          { x: x + 7, y: y - 1 },
+          { x: x + 7, y: y + 11 },
+          { x: x - 7, y: y + 4 }
+        ], b.type === "central"
+          ? (i % 2 ? "#274a82" : "#9cdbd9")
+          : "#8fc2c3");
+      }
 
-      polygon([
-        { x: x - 7, y: y - 1 },
-        { x: x + 7, y: y - 8 },
-        { x: x + 7, y: y + 4 },
-        { x: x - 7, y: y + 11 }
-      ], b.type === "central" ? "#243f79" : "#94c2bd");
+      // face da frente-direita (B -> C), sobe para a direita
+      for (let i = 1; i < b.h; i++) {
+        const t = i / b.h;
+        const x = B.x + (C.x - B.x) * t;
+        const y = B.y + (C.y - B.y) * t - mid;
+
+        polygon([
+          { x: x - 7, y: y - 1 },
+          { x: x + 7, y: y - 8 },
+          { x: x + 7, y: y + 4 },
+          { x: x - 7, y: y + 11 }
+        ], b.type === "central" ? "#243f79" : "#94c2bd");
+      }
     }
 
     if (b.type === "central") {
+      // porta no chão, na face da frente-esquerda
       const p = P(
         b.x + b.w * 0.58,
         b.y + b.h,
-        z - 5
+        20
       );
 
       polygon([
@@ -490,21 +528,24 @@
       const p = P(
         b.x + b.w / 2,
         b.y + b.h / 2,
-        z + 20
+        z + 5
+      );
+
+      // cruz apoiada no telhado
+      line(
+        { x: p.x, y: p.y - 30 },
+        { x: p.x, y: p.y },
+        "#f4e2ba",
+        5,
+        "butt"
       );
 
       line(
-        { x: p.x, y: p.y - 20 },
-        { x: p.x, y: p.y + 4 },
+        { x: p.x - 10, y: p.y - 21 },
+        { x: p.x + 10, y: p.y - 21 },
         "#f4e2ba",
-        4
-      );
-
-      line(
-        { x: p.x - 9, y: p.y - 11 },
-        { x: p.x + 9, y: p.y - 11 },
-        "#f4e2ba",
-        4
+        5,
+        "butt"
       );
     }
 
@@ -663,21 +704,23 @@
   }
 
   function update(dt) {
-    let dx =
+    // Direção na TELA: cima/baixo/esquerda/direita como o jogador vê.
+    const sx =
       Number(held.has("ArrowRight") || held.has("d")) -
       Number(held.has("ArrowLeft") || held.has("a"));
 
-    let dy =
+    const sy =
       Number(held.has("ArrowDown") || held.has("s")) -
       Number(held.has("ArrowUp") || held.has("w"));
 
-    const length = Math.hypot(dx, dy) || 1;
+    const length = Math.hypot(sx, sy) || 1;
 
-    dx = dx / length * player.speed * dt;
-    dy = dy / length * player.speed * dt;
+    // Converte tela -> grade isométrica (a grade é girada 45°).
+    let dx = (sx + sy) / length / Math.SQRT2 * player.speed * dt;
+    let dy = (sy - sx) / length / Math.SQRT2 * player.speed * dt;
 
     const nx = Math.max(0.5, Math.min(W - 0.5, player.x + dx));
-    const ny = Math.max(0.5, Math.min(H - 0.5, player.y + dy));
+    const ny = Math.max(0.5, Math.min(GH - 0.5, player.y + dy));
 
     if (!blocked(nx, player.y)) player.x = nx;
     if (!blocked(player.x, ny)) player.y = ny;
@@ -707,6 +750,34 @@
     }
   }
 
+  // Ordem de desenho do personagem em relação aos prédios. Comparar só
+  // x+y falha quando ele está ao lado de um prédio largo: ele ficava
+  // "atrás" e o prédio cobria o personagem.
+  function playerDepth() {
+    let d = player.x + player.y;
+
+    for (const s of sites) {
+      // só importa se o personagem está na mesma faixa horizontal
+      // da tela que o prédio (senão eles nunca se sobrepõem)
+      const screenX = player.x - player.y;
+      const left = s.x - (s.y + s.h) - 1;
+      const right = s.x + s.w - s.y + 1;
+
+      if (screenX < left || screenX > right) continue;
+
+      const buildingDepth = s.x + s.y + s.w + s.h;
+      const behind = player.x < s.x || player.y < s.y;
+
+      if (behind) {
+        d = Math.min(d, buildingDepth - 0.01);
+      } else {
+        d = Math.max(d, buildingDepth + 0.01);
+      }
+    }
+
+    return d;
+  }
+
   function render(ms) {
     try {
       const dt = Math.min((ms - previous) / 1000 || 0, 0.05);
@@ -723,6 +794,8 @@
       cloud((time * 10 + 180) % (SW + 240) - 120, 100, 1.15);
       cloud((time * 7 + 740) % (SW + 240) - 120, 165, 0.8);
       cloud((time * 6 + 1050) % (SW + 240) - 120, 64, 0.65);
+      cloud((time * 8 + 460) % (SW + 240) - 120, 220, 0.9);
+      cloud((time * 5 + 900) % (SW + 240) - 120, 135, 0.55);
 
       const focus = iso(player.x, player.y);
 
@@ -753,7 +826,7 @@
           draw: () => building(s)
         })),
         {
-          depth: player.x + player.y,
+          depth: playerDepth(),
           draw: character
         }
       ].sort((a, b) => a.depth - b.depth);
